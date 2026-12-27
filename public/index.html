@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEVIN BOT</title>
+<style>
+  :root { --a:#2563eb; --line:#dbe3f0; --muted:#64748b; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:#eef3fb; color:#0f172a; font-family:-apple-system,system-ui,sans-serif; padding:24px 16px; }
+  .card { max-width:430px; margin:0 auto; }
+  .head { background:linear-gradient(135deg,#1e40af,#38bdf8); color:#fff; border-radius:24px; padding:32px 20px; text-align:center; margin-bottom:16px; }
+  h1 { margin:0 0 12px; font-size:32px; } h1 span { font-weight:300; }
+  .badge { display:inline-block; background:#fff; color:var(--a); border-radius:20px; padding:6px 14px; font-size:12px; font-weight:700; }
+  .badge.ok { color:#15803d; }
+  .tabs { display:flex; border-bottom:2px solid var(--line); margin-bottom:18px; }
+  .tabs button { flex:1; padding:14px; border:0; border-bottom:3px solid transparent; background:none; color:var(--muted); font-weight:700; font-size:15px; }
+  .tabs button.on { color:var(--a); border-bottom-color:var(--a); }
+  .row { display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
+  input, select { width:100%; background:#fff; border:1px solid var(--line); color:#0f172a; border-radius:12px; padding:15px; font-size:17px; }
+  .go { width:100%; padding:17px; border:0; border-radius:40px; background:var(--a); color:#fff; font-weight:700; font-size:16px; text-align:center; }
+  .go:disabled { opacity:.5; }
+  .out { display:none; margin-top:18px; background:#fff; border:1px solid var(--line); border-radius:20px; padding:20px; text-align:center; }
+  .out small, .hint { color:var(--muted); font-size:14px; line-height:1.5; }
+  .code { font-size:34px; font-weight:900; letter-spacing:4px; color:var(--a); margin:12px 0; word-break:break-all; }
+  .err { color:#dc2626; }
+  img { max-width:100%; }
+  textarea { width:100%; height:90px; border:1px solid var(--line); border-radius:12px; padding:10px; font-size:12px; }
+  .copy { margin-top:8px; padding:10px 16px; border:1px solid var(--a); background:none; color:var(--a); border-radius:12px; font-weight:700; }
+  #qrpane { display:none; }
+  a.wa { display:block; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><h1>KEVIN <span>BOT</span></h1><div class="badge" id="badge">EN ATTENTE</div></div>
+
+  <div class="tabs">
+    <button id="tabCode" class="on">Pairing Code</button>
+    <button id="tabQr">QR Code</button>
+  </div>
+
+    <div class="row">
+      <select id="cc">
+        <option value="509">+509 Haïti</option>
+        <option value="1">+1 USA/Canada</option>
+        <option value="33">+33 France</option>
+        <option value="1809">+1 809 Rép. Dominicaine</option>
+        <option value="225">+225 Côte d'Ivoire</option>
+        <option value="237">+237 Cameroun</option>
+        <option value="212">+212 Maroc</option>
+        <option value="55">+55 Brésil</option>
+        <option value="">Autre (numéro complet)</option>
+      </select>
+      <input id="num" type="tel" inputmode="numeric" placeholder="Votre numéro">
+    </div>
+  <div id="codepane">
+    <button class="go" id="goCode">OBTENIR LE CODE</button>
+  </div>
+
+  <div id="qrpane"><button class="go" id="goQr">GÉNÉRER LE QR CODE</button></div>
+
+  <div class="out" id="out"></div>
+</div>
+
+<script>
+// ⚠️ Mettez ici le numéro WhatsApp de Kevin, sans + ni espaces
+const ADMIN_WA = "509XXXXXXXX";
+const $ = (id) => document.getElementById(id);
+let timer = null, currentId = null;
+
+$("tabCode").onclick = () => { $("tabCode").className="on"; $("tabQr").className=""; $("codepane").style.display="block"; $("qrpane").style.display="none"; };
+$("tabQr").onclick = () => { $("tabQr").className="on"; $("tabCode").className=""; $("codepane").style.display="none"; $("qrpane").style.display="block"; };
+
+function setBadge(t, ok) { $("badge").textContent = t; $("badge").className = "badge" + (ok ? " ok" : ""); }
+function show(html) { $("out").style.display = "block"; $("out").innerHTML = html; }
+
+async function start(url, body, btn) {
+  clearInterval(timer);
+  if (currentId) fetch("/api/close/" + currentId, { method: "POST" });
+  btn.disabled = true; setBadge("EN COURS…"); show('<div class="hint">Génération en cours…</div>');
+  try {
+    const r = await fetch(url, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body || {}) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Erreur");
+    currentId = d.id;
+    timer = setInterval(poll, 1500);
+  } catch (e) {
+    show('<div class="err">' + e.message + '</div>'); setBadge("ERREUR");
+  } finally { btn.disabled = false; }
+}
+
+async function poll() {
+  const r = await fetch("/api/status/" + currentId);
+  const s = await r.json();
+  if (s.status === "waiting_approval") {
+    setBadge("EN ATTENTE");
+    const msg = encodeURIComponent("Bonjour, je veux payer l'abonnement KEVIN BOT (500 HTG). Mon numéro : +" + window._number);
+    show('<div class="err"><b>🔒 Accès bloqué : vous n\'êtes pas encore abonné (VIP).</b></div>' +
+      '<p class="hint">Payez <b>500 HTG</b> pour un accès illimité au bot.<br>Contactez l\'administrateur au <b>+' + ADMIN_WA + '</b>.</p>' +
+      '<a class="go wa" target="_blank" rel="noopener" href="https://wa.me/' + ADMIN_WA + '?text=' + msg + '">CONTACTER L’ADMINISTRATEUR</a>' +
+      '<p class="hint">Déjà payé ? Votre demande est en cours de validation. Gardez cette page ouverte ou réessayez plus tard.</p>');
+  } else if (s.status === "code") {
+    const raw = s.code.replace(/-/g, "");
+    show('<small>CODE DE LIAISON (touchez pour copier)</small>' +
+      '<div class="code" id="codeBox" style="cursor:pointer" onclick="copyCode()">' + s.code + '</div>' +
+      '<div class="hint" id="copyHint">WhatsApp &gt; Appareils connectés &gt; Connecter un appareil &gt; Se connecter avec le numéro de téléphone.<br>Saisissez ce code <b>immédiatement</b> (il expire vite).</div>');
+    window._rawCode = raw;
+  } else if (s.status === "qr") {
+    show('<img src="' + s.qr + '"><div class="hint">WhatsApp &gt; Appareils connectés &gt; Connecter un appareil, puis scannez.</div>');
+  } else if (s.status === "connected") {
+    clearInterval(timer); setBadge("CONNECTÉ", true);
+    show('<small>SESSION_ID</small><textarea id="sid" readonly>' + s.sessionId + '</textarea>' +
+      '<button class="copy" onclick="navigator.clipboard.writeText($(\'sid\').value)">Copier</button>' +
+      '<div class="hint" style="margin-top:12px">Gardez-le secret : il donne accès à votre compte. Collez-le dans la variable SESSION_ID de votre bot.</div>');
+  } else if (s.status === "error" || s.status === "expired") {
+    clearInterval(timer); setBadge("ERREUR");
+    show('<div class="err">' + (s.error || "Session expirée. Recommencez.") + '</div>');
+  }
+}
+
+function copyCode() {
+  if (!window._rawCode) return;
+  navigator.clipboard.writeText(window._rawCode).then(() => {
+    $("copyHint").innerHTML = '✅ Code copié ! Collez-le dans WhatsApp.';
+  });
+}
+
+function fullNumber() {
+  const n = $("num").value.replace(/\D/g, "").replace(/^0+/, "");
+  window._number = $("cc").value + n;
+  return window._number;
+}
+$("goCode").onclick = () => start("/api/pair", { number: fullNumber() }, $("goCode"));
+$("goQr").onclick = () => start("/api/qr", { number: fullNumber() }, $("goQr"));
+</script>
+</body>
+</html>
