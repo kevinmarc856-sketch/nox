@@ -1,0 +1,57 @@
+Contexte : projet Node ESM « kevin-bot » sur Render. Fichiers : index.js, index.html, package.json.
+Objectif : rendre l'abonnement à la chaîne WhatsApp (newsletterMetadata / newsletterFollow) fiable, sans rien casser du reste (auth, pairing, anti-vv, anti-delete, .nox, .vv2, .save, schedules, restoreSession).
+
+ÉTAPE 1 — package.json
+Remplace intégralement le package.json par :
+{
+  "name": "kevin-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.0.0" },
+  "scripts": { "start": "node index.js" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0-rc.9",
+    "express": "^4.21.2",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  },
+  "overrides": { "@whiskeysockets/baileys": "^7.0.0-rc.9" }
+}
+(Si tu veux zéro surprise en prod, remplace la dépendance par "7.3.1" exact.)
+Puis supprime package-lock.json (ou regénère-le via npm install) pour éviter le conflit 6.7.9 → 7.x.
+
+ÉTAPE 2 — index.js : section CHAÎNE (bloc « // ==================== CHAÎNE »)
+Remplacer par :
+- Ajout allowlist CHANNEL_TEST_ALLOWLIST (via var d'env, vide = tout autorisé) + helper isChannelTestAllowed.
+- Ajout constantes NEWSLETTER_DELAY_MS (défaut 2500 ms, override env), Map newsletterLastCall, fonction throttleNewsletter(id).
+- Fonction joinChannelForSession(sock, id, inviteLink) : extrait le code, vérifie typeof sock.newsletterMetadata et sock.newsletterFollow, throttle, appelle newsletterMetadata("invite", code), puis newsletterFollow(meta.id) si pas déjà FOLLOWER, renvoie { ok, already?, id?, name?, reason? }.
+- Conserver channelQueue / queueChannelInvite / setInterval 5 s (inchangés).
+
+ÉTAPE 3 — index.js : handler « OUI » dans attachBotHandlers
+Remplacer le bloc actuel (« if ((cmd === "oui" || cmd === ".oui") ...) ») par :
+- check isChannelTestAllowed(entry.number) → sinon message « hors allowlist ».
+- entry.channelJoined = true ; const res = await joinChannelForSession(sock, sock.user?.id || "sess", channelLink) ;
+- si res.ok → message de succès (déjà abonné ou abonné, avec nom si dispo) ; sinon remettre entry.channelJoined = false et envoyer « Abonnement impossible : <raison> ».
+
+ÉTAPE 4 — index.js : route POST /api/admin/channel
+Ajouter au début de la route, si req.body.testFollow : dry-run via newsletterMetadata("invite", code) sur le premier socket connecté, retourne { ok, id, name, state, test:true }. Sinon comportement inchangé (saveChannelLink + askAll).
+
+ÉTAPE 5 — index.js : fonction cleanup(id)
+Ajouter « newsletterLastCall.delete(id); » juste avant le fs.rmSync.
+
+ÉTAPE 6 — index.html
+Aucun ID/route/polling ne change. Renforcer CSS : palette rouge #ff2a55 → dégradés, badge appareils pulsant, avatar orbite, champ lock avec œil animé, bouton .btn avec shine, code-box monospace + feedback copié, steps numérotés, client-row hover, tags VIP/📡 en pills, toast slide-up aria-live, media mobile (@media 420px) + prefers-reduced-motion. Conserver : #channelLinkInput, #saveChannelBtn, #lockScreen, #pairScreen, #adminScreen, #codeBox, #codeValue, #codeHint, #steps, #toast, #devicesCount, #soundBtn, #nowPlaying, #bgMusic, #emberCanvas, #waves, #lightsStrip, #clientsList, #cc, #phone, #pairBtn, #sitePassword, #unlockBtn, #eyeBtn, #avatarImg, #subtitle, #devicesDot, #devicesText, #soundOn, #soundOff, #npState.
+
+ÉTAPE 7 — Render : variables d'env obligatoires
+SESSION_ID, BOT_TOKEN, TELEGRAM_PASSWORD. Fortement conseillés : OWNER_NUMBER (sans +), SITE_PASSWORD, ADMIN_PASSWORD. Optionnels : CHANNEL_TEST_ALLOWLIST (ex. "50932969900,50941719673"), NEWSLETTER_DELAY_MS (5000 en prod).
+
+ÉTAPE 8 — Render : checklist de déploiement
+1) Node version = 20.x ; 2) Persistent disk sur le dossier sessions/ (mount vers /opt/render/project/src/sessions ou SESSIONS_DIR) ; 3) build = npm install ; 4) suppression/regénération de package-lock.json ; 5) /health répond ok ; 6) plan Starter min pour éviter la veille qui coupe les sockets ; 7) en cas de crash, passer pino à level:"info" pour voir l'erreur newsletter.
+
+Critères de succès :
+- npm install -> resolve Baileys 7.x, aucun conflit.
+- Au « OUI » du client (ou test admin testFollow), le serveur appelle newsletterMetadata puis newsletterFollow et répond ✅.
+- Si lien expiré ou Baileys non 7.x → message clair, pas de crash serveur.
+- cleanup() ne laisse pas d'entrée newsletterLastCall.
+- Aucun secret codé en dur dans le code, tout via process.env.
