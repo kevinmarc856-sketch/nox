@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>KEVIN BOT — Panneau</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #0a0507; --card: #140a0d; --red: #ff2a55; --text: #f2e9ea; --muted: #a98b90; --line: #3a1b22;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    padding: 16px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  }
+  h1 { font-size: 1.1rem; letter-spacing: .08em; margin: 0 0 14px; }
+  h1 b { color: var(--red); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab {
+    flex: 1; min-width: 70px; text-align: center; padding: 8px 6px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: .78rem; cursor: pointer;
+  }
+  .tab.active { color: var(--text); border-color: var(--red); box-shadow: 0 0 8px rgba(255,42,85,.4); }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; margin-bottom: 10px;
+  }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .num { color: var(--muted); font-size: .85rem; }
+  button {
+    border: 1px solid var(--red); background: transparent; color: var(--text);
+    padding: 6px 10px; border-radius: 8px; font-size: .78rem;
+  }
+  button:active { background: var(--red); }
+  .empty { color: var(--muted); font-size: .85rem; text-align: center; padding: 20px 0; }
+  .stat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
+  .err { color: var(--red); text-align: center; padding: 20px 0; font-size: .85rem; }
+</style>
+</head>
+<body>
+  <h1>KEVIN <b>BOT</b> — Panneau</h1>
+  <div class="tabs">
+    <div class="tab active" data-tab="clients">👥 Clients</div>
+    <div class="tab" data-tab="paused">🔁 En pause</div>
+    <div class="tab" data-tab="history">📋 Historique</div>
+    <div class="tab" data-tab="stats">📊 Stats</div>
+  </div>
+  <div id="content"><div class="empty">Chargement…</div></div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+const initData = tg?.initData || "";
+const content = document.getElementById("content");
+let current = "clients";
+
+async function api(path, opts) {
+  const res = await fetch(path, { ...opts, headers: { ...(opts?.headers || {}), "X-Init-Data": initData, "Content-Type": "application/json" } });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+  return res.json();
+}
+
+async function render() {
+  content.innerHTML = '<div class="empty">Chargement…</div>';
+  try {
+    if (current === "clients") {
+      const list = await api("/api/panel/clients");
+      content.innerHTML = list.length ? list.map((c) => `
+        <div class="card row">
+          <div><div class="num">Client n°${c.clientNumber}</div>+${c.number}</div>
+          <button data-disc="${c.id}">🔌 Déconnecter</button>
+        </div>`).join("") : '<div class="empty">Aucun client connecté.</div>';
+      content.querySelectorAll("[data-disc]").forEach((b) => b.onclick = async () => {
+        b.textContent = "…"; await api("/api/panel/disconnect/" + b.dataset.disc, { method: "POST" }); render();
+      });
+    } else if (current === "paused") {
+      const list = await api("/api/panel/paused");
+      content.innerHTML = list.length ? list.map((c) => `
+        <div class="card row">
+          <div><div class="num">Client n°${c.clientNumber}</div>+${c.number}</div>
+          <button data-reco="${c.id}">🔁 Reconnecter</button>
+        </div>`).join("") : '<div class="empty">Aucun client en pause.</div>';
+      content.querySelectorAll("[data-reco]").forEach((b) => b.onclick = async () => {
+        b.textContent = "…"; try { await api("/api/panel/reconnect/" + b.dataset.reco, { method: "POST" }); } catch (e) { alert(e.message); } render();
+      });
+    } else if (current === "history") {
+      const list = await api("/api/panel/history");
+      content.innerHTML = list.length ? list.map((e) => `
+        <div class="card">
+          <div class="row"><b>#${e.eventNumber} · ${e.type}</b><span class="num">${e.clientNumber ? "Client n°" + e.clientNumber : (e.number ? "+" + e.number : "—")}</span></div>
+          <div class="num">${new Date(e.at).toLocaleString("fr-FR", { timeZone: "America/Port-au-Prince" })}</div>
+        </div>`).join("") : '<div class="empty">Aucun événement.</div>';
+    } else if (current === "stats") {
+      const s = await api("/api/panel/stats");
+      const rows = [
+        ["👥 Total clients", s.totalClients], ["🟢 Connectés", s.connected], ["🔴 Déconnectés", s.disconnected],
+        ["🔁 Connexions (total)", s.totalConnectEvents], ["⏱️ Programmations (total)", s.schedulesTotal],
+        ["▶️ Programmations actives", s.schedulesActive], ["⏳ Expirées", s.schedulesExpired],
+        ["📢 Invitations envoyées", s.invitesSent], ["✅ Abonnements confirmés", s.invitesJoined], ["⚠️ Échecs", s.invitesFailed],
+      ];
+      content.innerHTML = '<div class="card">' + rows.map(([l, v]) => `<div class="stat"><span>${l}</span><b>${v}</b></div>`).join("") + "</div>";
+    }
+  } catch (e) {
+    content.innerHTML = `<div class="err">⚠️ ${e.message || "Accès refusé."}</div>`;
+  }
+}
+
+document.querySelectorAll(".tab").forEach((t) => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+  t.classList.add("active"); current = t.dataset.tab; render();
+});
+render();
+</script>
+</body>
+</html>
